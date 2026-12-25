@@ -123,8 +123,32 @@ async function buildBundle() {
 	);
 	if (acceptEncodings === 0) throw new Error(`undici no longer sends ${ACCEPT_ENCODING}: check how it offers zstd now.`);
 	cpSync(join(here, "cli.js"), join(outputBundle, "cli.js"));
-	chmodSync(join(outputBundle, "cli.js"), 0o755);
-	chmodSync(join(outputBundle, "rpc-entry.js"), 0o755);
+	cpSync(join(here, "update.js"), join(outputBundle, "node16-update.js"));
+	for (const command of ["cli.js", "node16-update.js", "rpc-entry.js"]) chmodSync(join(outputBundle, command), 0o755);
+}
+
+/** Copies the clipboard and modifier key helpers to where the bundle looks for them, next to its chunks. */
+function addNativeHelpers() {
+	const native = join(repoRoot, "packages", "tui", "native");
+	for (const system of ["darwin", "linux", "win32"]) {
+		cpSync(join(native, system, "prebuilds"), join(outputBundle, "native", system, "prebuilds"), { recursive: true });
+	}
+	// Upstream's helper for Intel Macs is built for macOS 10.15 and calls objc_opt_class, which older systems lack: the
+	// first use of the clipboard would abort the process. Without a helper Pi copies with pbcopy, and cannot paste images.
+	const helper = join(outputBundle, "native", "darwin", "prebuilds", "darwin-x64", "darwin-platform.node");
+	rmSync(helper);
+	if (process.platform !== "darwin") {
+		console.warn("Not building on macOS: the package has no clipboard helper for Intel Macs.");
+		return;
+	}
+	const xcrun = (...args) => execFileSync("xcrun", ["--sdk", "macosx", ...args], { encoding: "utf8" }).trim();
+	// The flags of packages/tui/native/darwin/build.sh, except for the target.
+	execFileSync(xcrun("--find", "clang"), [
+		...["-fobjc-arc", "-std=c11", "-Oz", "-flto", "-fvisibility=hidden", "--target=x86_64-apple-macos10.12"],
+		...["-isysroot", xcrun("--show-sdk-path"), "-bundle", "-undefined", "dynamic_lookup", "-Wl,-dead_strip", "-Wl,-x"],
+		...["AppKit", "CoreGraphics", "Foundation"].flatMap((framework) => ["-framework", framework]),
+		...[join(native, "darwin", "src", "darwin-platform.m"), "-o", helper],
+	]);
 }
 
 function replaceInFile(path, from, to) {
@@ -166,7 +190,7 @@ function writePackage() {
 				description: `${description} (Node 16 build)`,
 				type,
 				piConfig,
-				bin,
+				bin: { ...bin, "pi-node16-update": "dist/bundle/node16-update.js" },
 				exports: { ".": "./dist/bundle/index.js", "./rpc-entry": "./dist/bundle/rpc-entry.js" },
 				author,
 				license,
@@ -197,6 +221,7 @@ if (!existsSync(join(sourceBundle, "cli-runtime.js"))) {
 rmSync(join(here, "dist"), { recursive: true, force: true });
 mkdirSync(outputBundle, { recursive: true });
 await buildBundle();
+addNativeHelpers();
 copyAssets();
 writePackage();
 const [{ filename }] = JSON.parse(

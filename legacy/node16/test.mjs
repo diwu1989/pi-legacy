@@ -31,7 +31,7 @@ function findNode16() {
 
 function environment(extra = {}) {
 	return {
-		PATH: [dirname(node), process.env.PATH].join(delimiter),
+		PATH: [dirname(node), join(prefix, "bin"), process.env.PATH].join(delimiter),
 		HOME: root,
 		TMPDIR: tmpdir(),
 		PI_CODING_AGENT_DIR: agentDir,
@@ -124,6 +124,7 @@ import { globSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { Readable } from "node:stream";
 import { truncateHead, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getNativeClipboard } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 export default function (pi: ExtensionAPI) {
@@ -142,7 +143,7 @@ export default function (pi: ExtensionAPI) {
 				.catch((error) => error.message);
 			let piped = "";
 			for await (const part of Readable.fromWeb(new Response("web stream").body as any)) piped += Buffer.from(part);
-			const result = { version: process.version, gzip, aborted, piped, glob: globSync("*.txt", { cwd: process.cwd() }), helpers: [typeof truncateHead, typeof createInterface] };
+			const result = { version: process.version, gzip, aborted, piped, glob: globSync("*.txt", { cwd: process.cwd() }), helpers: [typeof truncateHead, typeof createInterface], clipboard: typeof getNativeClipboard()?.getText };
 			return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
 		},
 	});
@@ -188,6 +189,19 @@ describe("the installed Node 16 build", { concurrency: 4 }, () => {
 		assert.equal((await runPi(["--version"])).stdout.trim(), manifest.version);
 	});
 
+	it("does not let `pi update` install upstream's release", async () => {
+		const answer = await call("bash", { command: "echo skip=$PI_SKIP_VERSION_CHECK; $PI_SELF_UPDATE_COMMAND || echo code=$?" });
+		assert.match(answer, /skip=1/);
+		assert.match(answer, /This is the Node 16 build of Pi/);
+		assert.match(answer, /code=1/);
+	});
+
+	it("has a clipboard helper for old Intel Macs", { skip: process.platform !== "darwin" }, async () => {
+		const helper = "dist/bundle/native/darwin/prebuilds/darwin-x64/darwin-platform.node";
+		const { stdout } = await run("otool", ["-l", join(prefix, "lib/node_modules/@earendil-works/pi-coding-agent", helper)]);
+		assert.match(stdout, /LC_VERSION_MIN_MACOSX\s+cmdsize 16\s+version 10\.12/);
+	});
+
 	// Providers and login flows load on first use, so one that cannot load would go unnoticed until then.
 	it("loads every module of the bundle", async () => {
 		const chunks = join(prefix, "lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks");
@@ -220,6 +234,7 @@ describe("the installed Node 16 build", { concurrency: 4 }, () => {
 		assert.equal(probe.gzip.accept.includes("zstd"), false);
 		assert.deepEqual([probe.aborted, probe.piped, probe.glob], ["stop", "web stream", ["note.txt"]]);
 		assert.deepEqual(probe.helpers, ["function", "function"]);
+		if (process.platform === "darwin") assert.equal(probe.clipboard, "function");
 	});
 
 	it("loads a package whose manifest names extensions by pattern", async () => {
