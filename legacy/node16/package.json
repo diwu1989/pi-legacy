@@ -4,6 +4,10 @@
 	"private": true,
 	"description": "Build-time tools of the Node 16 build of Pi. Not an npm workspace, so the root lockfile stays upstream's.",
 	"type": "module",
+	"scripts": {
+		"build": "node build.mjs",
+		"test": "node --test test.mjs"
+	},
 	"devDependencies": {
 		"core-js": "3.52.0",
 		"regexpu-core": "6.6.0"
