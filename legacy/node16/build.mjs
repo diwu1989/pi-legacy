@@ -54,6 +54,13 @@ const replacements = [
 	{ from: '"br, gzip, deflate, zstd"', to: '"br, gzip, deflate"', found: 0 },
 	// Where Pi asks for its latest version. Upstream's needs Node 22.
 	{ from: '"https://pi.dev/api/latest-version"', to: JSON.stringify(LATEST_VERSION_URL), found: 0 },
+	// Pi downloads the latest ripgrep, and on an Intel Mac a fixed fd. Fix ripgrep there too: a later one may not start
+	// on macOS 10.12, as 14.1.1 would not. Before changing either version, compare what it imports with the 10.12 SDK.
+	{
+		from: 'tool==="fd"&&plat==="darwin"&&architecture==="x64"?"10.3.0":',
+		to: 'plat==="darwin"&&architecture==="x64"?tool==="fd"?"10.3.0":"16.0.0":',
+		found: 0,
+	},
 ];
 
 /** Edits what neither esbuild nor a polyfill can: the replacements, and `v`-flag regular expressions, rewritten to `u`. */

@@ -69,5 +69,5 @@ It also stops `fetch` from offering servers zstd, which Node 16 cannot decode, p
 
 - An extension can use what `polyfills.js` adds. One that needs other newer Node APIs, or a dependency that does, fails.
 - A program that imports this package as a library has to set a global `fetch` itself. The `pi` command does it at startup.
-- Pi downloads the search tools `fd` and `rg` as upstream does. Whether their builds run depends on the macOS version; Pi uses the ones on `PATH` if it finds them.
+- Pi downloads the search tools `fd` and `rg` if they are not on `PATH`. On an Intel Mac it takes `fd` 10.3.0 and `rg` 16.0.0, which are built for macOS 10.12. One function `rg` 16.0.0 uses, `___chkstk_darwin`, is missing there: Pi's own searches do not reach it, but `rg -P` crashes.
 - Pi Roam (`apps/roam`) is not part of this.
