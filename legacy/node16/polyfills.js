@@ -2,7 +2,60 @@
 // on the main thread and in every worker. Everything is added only where missing, so the build also runs on newer Node.
 //
 // Must stay free of import.meta: build.mjs inlines this file into the codemode worker, which runs from a data: URL.
-import "core-js/es/index.js";
+
+// The parts of the language Node 22 has and Node 16 lacks, one by one. All of core-js would also replace functions
+// Node 16 has, for corner cases Pi does not meet, with slower ones: Array.prototype.push by 8 times.
+import "core-js/modules/es.array.find-last.js";
+import "core-js/modules/es.array.find-last-index.js";
+import "core-js/modules/es.array.from-async.js";
+import "core-js/modules/es.array.to-reversed.js";
+import "core-js/modules/es.array.to-sorted.js";
+import "core-js/modules/es.array.to-spliced.js";
+import "core-js/modules/es.array.with.js";
+import "core-js/modules/es.array-buffer.detached.js";
+import "core-js/modules/es.array-buffer.transfer.js";
+import "core-js/modules/es.array-buffer.transfer-to-fixed-length.js";
+import "core-js/modules/es.async-disposable-stack.constructor.js";
+import "core-js/modules/es.async-iterator.async-dispose.js";
+import "core-js/modules/es.disposable-stack.constructor.js";
+import "core-js/modules/es.error.is-error.js";
+import "core-js/modules/es.iterator.constructor.js";
+import "core-js/modules/es.iterator.dispose.js";
+import "core-js/modules/es.iterator.drop.js";
+import "core-js/modules/es.iterator.every.js";
+import "core-js/modules/es.iterator.filter.js";
+import "core-js/modules/es.iterator.find.js";
+import "core-js/modules/es.iterator.flat-map.js";
+import "core-js/modules/es.iterator.for-each.js";
+import "core-js/modules/es.iterator.from.js";
+import "core-js/modules/es.iterator.map.js";
+import "core-js/modules/es.iterator.reduce.js";
+import "core-js/modules/es.iterator.some.js";
+import "core-js/modules/es.iterator.take.js";
+import "core-js/modules/es.iterator.to-array.js";
+import "core-js/modules/es.map.group-by.js";
+import "core-js/modules/es.object.group-by.js";
+import "core-js/modules/es.promise.try.js";
+import "core-js/modules/es.promise.with-resolvers.js";
+import "core-js/modules/es.regexp.escape.js";
+import "core-js/modules/es.set.difference.v2.js";
+import "core-js/modules/es.set.intersection.v2.js";
+import "core-js/modules/es.set.is-disjoint-from.v2.js";
+import "core-js/modules/es.set.is-subset-of.v2.js";
+import "core-js/modules/es.set.is-superset-of.v2.js";
+import "core-js/modules/es.set.symmetric-difference.v2.js";
+import "core-js/modules/es.set.union.v2.js";
+import "core-js/modules/es.string.is-well-formed.js";
+import "core-js/modules/es.string.to-well-formed.js";
+import "core-js/modules/es.suppressed-error.constructor.js";
+import "core-js/modules/es.symbol.async-dispose.js";
+import "core-js/modules/es.symbol.dispose.js";
+import "core-js/modules/es.typed-array.find-last.js";
+import "core-js/modules/es.typed-array.find-last-index.js";
+import "core-js/modules/es.typed-array.to-reversed.js";
+import "core-js/modules/es.typed-array.to-sorted.js";
+import "core-js/modules/es.typed-array.with.js";
+
 import { minimatch } from "minimatch";
 import { builtinModules, createRequire } from "node:module";
 
@@ -82,20 +135,14 @@ if (buffer.File === undefined) {
 }
 define(globalThis, "File", buffer.File);
 
-if (globalThis.structuredClone === undefined || !/native code/.test(Function.prototype.toString.call(structuredClone))) {
-	// The engine's own algorithm, through a message sent and received in the same turn. core-js's version is written
-	// in JavaScript, and Pi clones whole conversations.
+if (globalThis.structuredClone === undefined) {
+	// The engine's own algorithm, through a message sent and received in the same turn.
 	const { port1, port2 } = new workerThreads.MessageChannel();
 	port1.unref();
 	port2.unref();
-	Object.defineProperty(globalThis, "structuredClone", {
-		value: function structuredClone(value, options) {
-			port1.postMessage(value, options?.transfer ?? []);
-			return workerThreads.receiveMessageOnPort(port2).message;
-		},
-		writable: true,
-		configurable: true,
-		enumerable: false,
+	define(globalThis, "structuredClone", function structuredClone(value, options) {
+		port1.postMessage(value, options?.transfer ?? []);
+		return workerThreads.receiveMessageOnPort(port2).message;
 	});
 }
 
