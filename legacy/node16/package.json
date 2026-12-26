@@ -6,7 +6,8 @@
 	"type": "module",
 	"scripts": {
 		"build": "node build.mjs",
-		"test": "node --test test.mjs"
+		"test": "node --test test.mjs",
+		"release": "node release.mjs"
 	},
 	"devDependencies": {
 		"core-js": "3.52.0",

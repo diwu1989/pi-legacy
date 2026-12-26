@@ -2,7 +2,7 @@
 // Builds the Node 16 package of Pi from upstream's finished bundle: lowers its syntax to Node 16, loads polyfills.js
 // first, and packs the result with its few runtime dependencies into one tarball that installs offline.
 //
-// Runs on the Node version upstream requires, after `npm run build`. Usage: node legacy/node16/build.mjs
+// Runs on the Node version upstream requires, after `npm run build`. Usage: node legacy/node16/build.mjs [version]
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
@@ -10,6 +10,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import rewritePattern from "regexpu-core";
+import { LATEST_VERSION_URL, PACKAGE_NAME, SELF_UPDATE_COMMAND, versionOf } from "./releases.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -47,20 +48,26 @@ const separateFilesPlugin = {
 	},
 };
 
-/** What undici's fetch offers servers. Node 16's zlib has no zstd, so a server that chose it could not be read. */
-const ACCEPT_ENCODING = '"br, gzip, deflate, zstd"';
-let acceptEncodings = 0;
+/** Text to replace in the bundle, and how often it was found: the build fails if upstream changes one of them. */
+const replacements = [
+	// What undici's fetch offers servers. Node 16's zlib has no zstd, so a server that chose it could not be read.
+	{ from: '"br, gzip, deflate, zstd"', to: '"br, gzip, deflate"', found: 0 },
+	// Where Pi asks for its latest version. Upstream's needs Node 22.
+	{ from: '"https://pi.dev/api/latest-version"', to: JSON.stringify(LATEST_VERSION_URL), found: 0 },
+];
 
-/** Edits what neither esbuild nor a polyfill can: `v`-flag regular expressions, rewritten to `u`, and the offer of zstd. */
+/** Edits what neither esbuild nor a polyfill can: the replacements, and `v`-flag regular expressions, rewritten to `u`. */
 const sourceEditsPlugin = {
 	name: "source-edits",
 	setup(api) {
 		api.onLoad({ filter: /\.js$/ }, ({ path }) => {
 			if (!path.startsWith(sourceBundle)) return;
-			const text = readFileSync(path, "utf8").replaceAll(ACCEPT_ENCODING, () => {
-				acceptEncodings++;
-				return '"br, gzip, deflate"';
-			});
+			let text = readFileSync(path, "utf8");
+			for (const replacement of replacements) {
+				const parts = text.split(replacement.from);
+				replacement.found += parts.length - 1;
+				text = parts.join(replacement.to);
+			}
 			const contents = text.replace(
 				/\bRegExp\(("(?:[^"\\]|\\.)*"),"([a-z]*v[a-z]*)"\)/g,
 				(_, pattern, flags) => {
@@ -121,10 +128,11 @@ async function buildBundle() {
 			}),
 		),
 	);
-	if (acceptEncodings === 0) throw new Error(`undici no longer sends ${ACCEPT_ENCODING}: check how it offers zstd now.`);
+	const missing = replacements.find(({ found }) => found === 0);
+	if (missing) throw new Error(`The bundle no longer contains ${missing.from}: see what replaced it.`);
 	cpSync(join(here, "cli.js"), join(outputBundle, "cli.js"));
-	cpSync(join(here, "update.js"), join(outputBundle, "node16-update.js"));
-	for (const command of ["cli.js", "node16-update.js", "rpc-entry.js"]) chmodSync(join(outputBundle, command), 0o755);
+	replaceInFile(join(outputBundle, "cli.js"), "%SELF_UPDATE_COMMAND%", SELF_UPDATE_COMMAND);
+	for (const command of ["cli.js", "rpc-entry.js"]) chmodSync(join(outputBundle, command), 0o755);
 }
 
 /** Copies the clipboard and modifier key helpers to where the bundle looks for them, next to its chunks. */
@@ -177,21 +185,21 @@ function copyAssets() {
 
 function writePackage() {
 	const manifest = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));
-	const { version, description, type, piConfig, bin, license, author } = manifest;
+	const { description, type, piConfig, bin, license, author } = manifest;
 	const dependencies = Object.fromEntries(RUNTIME_DEPENDENCIES.map((dependency) => [dependency, manifest.dependencies[dependency]]));
 	writeFileSync(
 		join(output, "package.json"),
 		`${JSON.stringify(
 			{
 				// Not upstream's name: `npm update -g` would replace this build with upstream's release for Node 22.
-				name: "@diwu1989/pi-legacy",
-				version,
+				name: PACKAGE_NAME,
+				version: process.argv[2] ?? versionOf(manifest.version, 0),
 				// Installed from its tarball, never published to npm.
 				private: true,
 				description: `${description} (Node 16 build)`,
 				type,
 				piConfig,
-				bin: { ...bin, "pi-node16-update": "dist/bundle/node16-update.js" },
+				bin,
 				exports: { ".": "./dist/bundle/index.js", "./rpc-entry": "./dist/bundle/rpc-entry.js" },
 				author,
 				license,
