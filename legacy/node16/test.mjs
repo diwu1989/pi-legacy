@@ -143,7 +143,7 @@ export default function (pi: ExtensionAPI) {
 				.catch((error) => error.message);
 			let piped = "";
 			for await (const part of Readable.fromWeb(new Response("web stream").body as any)) piped += Buffer.from(part);
-			const result = { version: process.version, gzip, aborted, piped, glob: globSync("*.txt", { cwd: process.cwd() }), helpers: [typeof truncateHead, typeof createInterface], clipboard: typeof getNativeClipboard()?.getText };
+			const result = { version: process.version, gzip, aborted, piped, glob: globSync("*.txt", { cwd: process.cwd() }), helpers: [typeof truncateHead, typeof createInterface], clipboard: typeof getNativeClipboard()?.getText, timings: performance.getEntriesByType("resource").length };
 			return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
 		},
 	});
@@ -263,6 +263,8 @@ describe("the installed Node 16 build", { concurrency: 4 }, () => {
 		assert.equal(probe.gzip.accept.includes("zstd"), false);
 		assert.deepEqual([probe.aborted, probe.piped, probe.glob], ["stop", "web stream", ["note.txt"]]);
 		assert.deepEqual(probe.helpers, ["function", "function"]);
+		// Node 16 would keep one for every request for as long as Pi runs.
+		if (probe.version.startsWith("v16.")) assert.equal(probe.timings, 0);
 		if (process.platform === "darwin") assert.equal(probe.clipboard, "function");
 	});
 

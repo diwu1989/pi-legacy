@@ -254,8 +254,11 @@ defineExport(diagnosticsChannel, "tracingChannel", () => ({
 }));
 
 defineExport(workerThreads, "markAsUncloneable", () => {});
-// Resource timing entries for fetch: nothing in Pi reads them.
-define(performance, "markResourceTiming", () => {});
+if (isNode16) {
+	// undici reports every fetch here. Node 16 keeps all the entries for as long as it runs, where newer Node stops at
+	// 250. Nothing in Pi reads them.
+	Object.defineProperty(performance, "markResourceTiming", { value: () => {} });
+}
 
 define(process, "getBuiltinModule", (id) => {
 	const name = id.replace(/^node:/, "");
