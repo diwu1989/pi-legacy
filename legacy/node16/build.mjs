@@ -177,15 +177,16 @@ function copyAssets() {
 
 function writePackage() {
 	const manifest = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));
-	const { name, version, description, type, piConfig, bin, license, author } = manifest;
+	const { version, description, type, piConfig, bin, license, author } = manifest;
 	const dependencies = Object.fromEntries(RUNTIME_DEPENDENCIES.map((dependency) => [dependency, manifest.dependencies[dependency]]));
 	writeFileSync(
 		join(output, "package.json"),
 		`${JSON.stringify(
 			{
-				name,
+				// Not upstream's name: `npm update -g` would replace this build with upstream's release for Node 22.
+				name: "@diwu1989/pi-legacy",
 				version,
-				// Never published: the name is upstream's, so that installing this replaces an upstream install.
+				// Installed from its tarball, never published to npm.
 				private: true,
 				description: `${description} (Node 16 build)`,
 				type,
