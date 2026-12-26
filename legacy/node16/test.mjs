@@ -198,13 +198,13 @@ describe("the installed Node 16 build", { concurrency: 4 }, () => {
 
 	it("has a clipboard helper for old Intel Macs", { skip: process.platform !== "darwin" }, async () => {
 		const helper = "dist/bundle/native/darwin/prebuilds/darwin-x64/darwin-platform.node";
-		const { stdout } = await run("otool", ["-l", join(prefix, "lib/node_modules/@earendil-works/pi-coding-agent", helper)]);
+		const { stdout } = await run("otool", ["-l", join(prefix, "lib/node_modules/@diwu1989/pi-legacy", helper)]);
 		assert.match(stdout, /LC_VERSION_MIN_MACOSX\s+cmdsize 16\s+version 10\.12/);
 	});
 
 	// Providers and login flows load on first use, so one that cannot load would go unnoticed until then.
 	it("loads every module of the bundle", async () => {
-		const chunks = join(prefix, "lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks");
+		const chunks = join(prefix, "lib/node_modules/@diwu1989/pi-legacy/dist/bundle/chunks");
 		// The command installs undici's fetch and Response before any provider loads.
 		const script = `
 			globalThis.Response ??= class {};
@@ -263,7 +263,7 @@ describe("the installed Node 16 build", { concurrency: 4 }, () => {
 
 	// Pi resizes on its main thread when the worker fails, so the test above passes without it.
 	it("resizes images in the worker, too", async () => {
-		const worker = join(prefix, "lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/image-resize-worker.js");
+		const worker = join(prefix, "lib/node_modules/@diwu1989/pi-legacy/dist/bundle/chunks/image-resize-worker.js");
 		const file = join(root, "worker.png");
 		writeFileSync(file, png(2400, 1200));
 		const script = `

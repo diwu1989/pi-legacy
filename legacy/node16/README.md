@@ -20,17 +20,23 @@ The test installs the package into a temporary folder and runs it on the Node 16
 
 ## Install
 
-Copy `legacy/node16/dist/earendil-works-pi-coding-agent-<version>.tgz` to the machine with Node 16. It contains its dependencies, so installing needs no network:
+Copy `legacy/node16/dist/diwu1989-pi-legacy-<version>.tgz` to the machine with Node 16. It contains its dependencies, so installing needs no network:
 
 ```bash
-npm install -g --ignore-scripts ./earendil-works-pi-coding-agent-<version>.tgz
+npm install -g --ignore-scripts ./diwu1989-pi-legacy-<version>.tgz
 ```
 
-It has upstream's package name, so it replaces an upstream Pi installed with the same npm.
+The package is named `@diwu1989/pi-legacy`; the command is still `pi`. npm does not let two packages own one command, so first remove an upstream Pi, or a build of this from before it had its own name:
+
+```bash
+npm uninstall -g @earendil-works/pi-coding-agent
+```
+
+For the same reason npm refuses to install upstream's Pi over this one, unless forced. The package is not on npm's registry, so a plain `npm update -g` stops with a "not found" error: name the packages to update instead.
 
 ## Update
 
-`pi update` does not update this build, as upstream's releases need Node 22; it still updates extensions. Merge upstream instead, then build, test and install again:
+`pi update` does not update this build, as upstream's releases need Node 22; `pi update --extensions` still updates extensions. Merge upstream instead, then build, test and install again:
 
 ```bash
 git remote add upstream https://github.com/earendil-works/pi.git   # once
