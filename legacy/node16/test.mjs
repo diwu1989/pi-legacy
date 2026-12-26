@@ -143,7 +143,7 @@ export default function (pi: ExtensionAPI) {
 				.catch((error) => error.message);
 			let piped = "";
 			for await (const part of Readable.fromWeb(new Response("web stream").body as any)) piped += Buffer.from(part);
-			const result = { version: process.version, gzip, aborted, piped, glob: globSync("*.txt", { cwd: process.cwd() }), helpers: [typeof truncateHead, typeof createInterface], clipboard: typeof getNativeClipboard()?.getText };
+			const result = { version: process.version, gzip, aborted, piped, glob: globSync("*.txt", { cwd: process.cwd() }), helpers: [typeof truncateHead, typeof createInterface], clipboard: typeof getNativeClipboard()?.getText, timings: performance.getEntriesByType("resource").length };
 			return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
 		},
 	});
@@ -202,6 +202,35 @@ describe("the installed Node 16 build", { concurrency: 4 }, () => {
 		assert.match(stdout, /LC_VERSION_MIN_MACOSX\s+cmdsize 16\s+version 10\.12/);
 	});
 
+	// A polyfill that replaces a function Node has makes every use of it slower, which no other test shows.
+	// On newer Node, core-js corrects a few functions Node 16 does not have at all.
+	it("keeps the functions Node 16 has", async (test) => {
+		if (!(await run(node, ["--version"])).stdout.startsWith("v16.")) return test.skip("not Node 16");
+		const polyfills = join(prefix, "lib/node_modules/@diwu1989/pi-legacy/dist/bundle/node16-polyfills.js");
+		const script = `
+			const owners = { Array, Object, Promise, RegExp, String, Map, Set, Error, Function, JSON, Number, Math, Reflect, Date, Uint8Array };
+			owners.TypedArray = Object.getPrototypeOf(Uint8Array);
+			const read = () => {
+				const functions = new Map();
+				for (const [name, owner] of Object.entries(owners)) {
+					for (const [path, holder] of [[name, owner], [name + ".prototype", owner.prototype]]) {
+						for (const key of holder ? Reflect.ownKeys(holder) : []) {
+							const { value, get } = Object.getOwnPropertyDescriptor(holder, key);
+							functions.set(path + "." + String(key), get ?? value);
+						}
+					}
+				}
+				return functions;
+			};
+			const before = read();
+			await import(${JSON.stringify(polyfills)});
+			const after = read();
+			console.log([...before].filter(([name, value]) => !Object.is(after.get(name), value)).map(([name]) => name).join(" "));`;
+		// core-js replaces this one to show its functions as native.
+		const { stdout } = await run(node, ["--input-type=module", "-e", script], { timeout: 15_000 });
+		assert.equal(stdout.trim().replace("Function.prototype.toString", ""), "");
+	});
+
 	// Providers and login flows load on first use, so one that cannot load would go unnoticed until then.
 	it("loads every module of the bundle", async () => {
 		const chunks = join(prefix, "lib/node_modules/@diwu1989/pi-legacy/dist/bundle/chunks");
@@ -234,6 +263,8 @@ describe("the installed Node 16 build", { concurrency: 4 }, () => {
 		assert.equal(probe.gzip.accept.includes("zstd"), false);
 		assert.deepEqual([probe.aborted, probe.piped, probe.glob], ["stop", "web stream", ["note.txt"]]);
 		assert.deepEqual(probe.helpers, ["function", "function"]);
+		// Node 16 would keep one for every request for as long as Pi runs.
+		if (probe.version.startsWith("v16.")) assert.equal(probe.timings, 0);
 		if (process.platform === "darwin") assert.equal(probe.clipboard, "function");
 	});
 
