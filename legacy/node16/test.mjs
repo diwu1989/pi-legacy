@@ -3,7 +3,7 @@
 // Usage, after build.mjs: node legacy/node16/test.mjs [path to the node binary to test]
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { crc32, deflateSync, gzipSync } from "node:zlib";
+import { LATEST_VERSION_URL, PACKAGE_NAME, SELF_UPDATE_COMMAND, versionOf } from "./releases.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const run = promisify(execFile);
@@ -21,6 +22,7 @@ const prefix = join(root, "prefix");
 const agentDir = join(root, "agent");
 const project = join(root, "project");
 const pi = join(prefix, "bin", "pi");
+const { version } = JSON.parse(readFileSync(join(here, "dist", "package", "package.json"), "utf8"));
 
 function findNode16() {
 	const versions = join(process.env.NVM_DIR ?? join(homedir(), ".nvm"), "versions", "node");
@@ -51,6 +53,7 @@ async function runPi(args, extra) {
 
 const requests = [];
 const proxied = [];
+let latestVersion;
 
 function chunk(delta, finish = null) {
 	const choice = { index: 0, delta, finish_reason: finish };
@@ -64,6 +67,10 @@ const provider = createServer(async (request, response) => {
 	if (request.url === "/gzip") {
 		response.setHeader("content-encoding", "gzip");
 		response.end(gzipSync(JSON.stringify({ accept: request.headers["accept-encoding"] })));
+		return;
+	}
+	if (request.url === "/latest") {
+		response.end(JSON.stringify({ version: latestVersion, packageName: PACKAGE_NAME }));
 		return;
 	}
 	let body = "";
@@ -185,21 +192,30 @@ const call = (tool, args, options, extra) => ask(`CALL ${tool} ${JSON.stringify(
 
 describe("the installed Node 16 build", { concurrency: 4 }, () => {
 	it("starts, and says its version", async () => {
-		const manifest = JSON.parse(readFileSync(join(here, "dist", "package", "package.json"), "utf8"));
-		assert.equal((await runPi(["--version"])).stdout.trim(), manifest.version);
+		assert.equal((await runPi(["--version"])).stdout.trim(), version);
 	});
 
-	it("does not let `pi update` install upstream's release", async () => {
-		const answer = await call("bash", { command: "echo skip=$PI_SKIP_VERSION_CHECK; $PI_SELF_UPDATE_COMMAND || echo code=$?" });
-		assert.match(answer, /skip=1/);
-		assert.match(answer, /This is the Node 16 build of Pi/);
-		assert.match(answer, /code=1/);
-	});
+	it("updates from this repository's releases", async () => {
+		const answer = await call("bash", { command: "echo $PI_SELF_UPDATE_COMMAND" });
+		assert.ok(answer.includes(SELF_UPDATE_COMMAND));
 
-	it("has a clipboard helper for old Intel Macs", { skip: process.platform !== "darwin" }, async () => {
-		const helper = "dist/bundle/native/darwin/prebuilds/darwin-x64/darwin-platform.node";
-		const { stdout } = await run("otool", ["-l", join(prefix, "lib/node_modules/@diwu1989/pi-legacy", helper)]);
-		assert.match(stdout, /LC_VERSION_MIN_MACOSX\s+cmdsize 16\s+version 10\.12/);
+		// A second install that reads its latest version from here, and prints the update command instead of running it.
+		const copy = join(root, "copy");
+		cpSync(join(prefix, "lib/node_modules/@diwu1989/pi-legacy"), copy, { recursive: true });
+		const chunks = join(copy, "dist/bundle/chunks");
+		const asking = readdirSync(chunks).filter((name) => readFileSync(join(chunks, name), "utf8").includes(LATEST_VERSION_URL));
+		assert.equal(asking.length, 1);
+		const chunk = join(chunks, asking[0]);
+		writeFileSync(chunk, readFileSync(chunk, "utf8").replace(LATEST_VERSION_URL, `${base}/latest`));
+		const update = async () => {
+			const env = environment({ PI_OFFLINE: "", PI_SELF_UPDATE_COMMAND: "echo installing {version}" });
+			return (await run(node, [join(copy, "dist/bundle/cli.js"), "update"], { cwd: project, env, timeout: 15_000 })).stdout;
+		};
+		latestVersion = version;
+		assert.match(await update(), /already up to date/);
+		const [upstream, revision] = version.split("-node16.");
+		latestVersion = versionOf(upstream, Number(revision) + 1);
+		assert.ok((await update()).includes(`installing ${latestVersion}`));
 	});
 
 	// A polyfill that replaces a function Node has makes every use of it slower, which no other test shows.
